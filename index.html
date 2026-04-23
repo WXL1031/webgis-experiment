@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGIS实验 - 地震监测地图</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { height: 100vh; display: flex; flex-direction: column; font-family: 'Microsoft YaHei', sans-serif; }
+        
+        /* 页眉区域 */
+        .header { background: #2c3e50; color: white; padding: 0 24px; height: 60px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+        .header h1 { font-size: 1.2rem; }
+        .header span { background: #e67e22; padding: 5px 12px; border-radius: 20px; font-size: 0.75rem; }
+        
+        /* 主体布局 */
+        .main { flex: 1; display: flex; overflow: hidden; }
+        
+        /* 地图区域 */
+        .map-area { flex: 4; position: relative; background: #e9f0f5; }
+        #container { width: 100%; height: 100%; }
+        
+        /* 右侧底图库区域 */
+        .basemap-area { width: 260px; background: #fff; border-left: 1px solid #ddd; display: flex; flex-direction: column; flex-shrink: 0; }
+        .basemap-header { padding: 16px; border-bottom: 1px solid #eee; background: #f8f9fa; }
+        .basemap-header h3 { color: #2c3e50; }
+        .basemap-item { margin: 8px 12px; padding: 10px 12px; background: #f8f9fa; border-radius: 8px; cursor: pointer; border: 1px solid #ddd; }
+        .basemap-item:hover { background: #e9ecef; }
+        .basemap-item.active { background: #e3f2fd; border-color: #0079c1; }
+        .footer-note { padding: 12px; border-top: 1px solid #eee; font-size: 0.7rem; color: #666; text-align: center; margin-top: auto; }
+        
+        /* 图例面板 */
+        .legend-panel {
+            position: absolute;
+            bottom: 20px;
+            right: 10px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            padding: 10px 15px;
+            z-index: 100;
+            font-size: 12px;
+        }
+        .legend-item { display: flex; align-items: center; margin: 5px 0; }
+        .legend-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        
+        /* 图层控制面板 */
+        .layer-panel {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            padding: 10px 15px;
+            z-index: 100;
+            font-size: 12px;
+        }
+        
+        /* 搜索框 */
+        .search-box {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 100;
+            background: white;
+            border-radius: 4px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            padding: 8px 12px;
+            width: 260px;
+        }
+        .search-box input { width: 100%; padding: 6px; border: 1px solid #ddd; border-radius: 4px; }
+    </style>
+    <!-- 高德地图 API（需要替换 Key） -->
+    <script src="https://webapi.amap.com/maps?v=2.0&key=629010a82e12a31615078e71df71b9a0"></script>
+</head>
+<body>
+
+    <!-- 页眉 -->
+    <div class="header">
+        <h1>🌍 WebGIS 实验六 · 全球地震监测地图</h1>
+        <span>高德地图 | 微件：比例尺·图例·搜索·图层列表</span>
+    </div>
+
+    <div class="main">
+        <!-- 地图区域 -->
+        <div class="map-area">
+            <div id="container"></div>
+        </div>
+
+        <!-- 底图库区域 -->
+        <div class="basemap-area">
+            <div class="basemap-header">
+                <h3>🗺️ 底图库（点击切换）</h3>
+            </div>
+            <div id="basemapList">
+                <div class="basemap-item active" data-basemap="normal">🗺️ 标准地图</div>
+                <div class="basemap-item" data-basemap="satellite">🛰️ 卫星影像</div>
+                <div class="basemap-item" data-basemap="dark">🌙 暗色地图</div>
+                <div class="basemap-item" data-basemap="light">☀️ 亮色地图</div>
+            </div>
+            <div class="footer-note">
+                📊 专题数据：模拟全球地震分布<br>
+                💡 点击地震点查看详情
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 等待页面加载完成
+        window.onload = function() {
+            // 创建地图
+            var map = new AMap.Map('container', {
+                center: [105, 32],  // 中国为中心
+                zoom: 5
+            });
+            
+            // === 1. 比例尺微件 ===
+            map.addControl(new AMap.Scale({ position: 'LB' }));
+            
+            // === 2. 搜索框微件 ===
+            var searchDiv = document.createElement('div');
+            searchDiv.className = 'search-box';
+            searchDiv.innerHTML = '<input type="text" id="keyword" placeholder="输入地点名称搜索">';
+            document.getElementById('container').appendChild(searchDiv);
+            
+            var searchInput = document.getElementById('keyword');
+            searchInput.onkeypress = function(e) {
+                if (e.key === 'Enter') {
+                    var keyword = searchInput.value;
+                    if (keyword) {
+                        AMap.plugin('AMap.PlaceSearch', function() {
+                            var placeSearch = new AMap.PlaceSearch({ map: map });
+                            placeSearch.search(keyword);
+                        });
+                    }
+                }
+            };
+            
+            // === 3. 图例微件 ===
+            var legendDiv = document.createElement('div');
+            legendDiv.className = 'legend-panel';
+            legendDiv.innerHTML = `
+                <strong>📖 图例</strong>
+                <div class="legend-item"><div class="legend-color" style="background:#ff4d4d; width:16px; height:16px;"></div><span>震级 ≥ 7.0</span></div>
+                <div class="legend-item"><div class="legend-color" style="background:#ff8c00; width:12px; height:12px;"></div><span>震级 5.0 - 6.9</span></div>
+                <div class="legend-item"><div class="legend-color" style="background:#ffcc00; width:8px; height:8px;"></div><span>震级 3.0 - 4.9</span></div>
+                <div class="legend-item"><div class="legend-color" style="background:#aaa; width:6px; height:6px;"></div><span>震级 < 3.0</span></div>
+            `;
+            document.getElementById('container').appendChild(legendDiv);
+            
+            // === 4. 图层列表微件 ===
+            var layerDiv = document.createElement('div');
+            layerDiv.className = 'layer-panel';
+            layerDiv.innerHTML = `
+                <strong>🗂️ 图层控制</strong>
+                <div style="margin-top:8px;">
+                    <label><input type="checkbox" id="toggleLayer" checked> 地震分布图层</label>
+                </div>
+            `;
+            document.getElementById('container').appendChild(layerDiv);
+            
+            // === 专题图层：模拟地震数据 ===
+            var earthquakeData = [
+                { lng: 142.37, lat: 38.12, mag: 7.2, place: "日本本州东岸近海", time: "2024-01-01" },
+                { lng: 95.95, lat: 29.37, mag: 6.5, place: "西藏林芝市", time: "2024-01-15" },
+                { lng: 70.35, lat: 36.98, mag: 6.8, place: "阿富汗北部", time: "2024-01-11" },
+                { lng: 120.98, lat: 23.82, mag: 5.5, place: "台湾南投县", time: "2024-01-21" },
+                { lng: 80.36, lat: 41.12, mag: 5.8, place: "新疆阿克苏地区", time: "2024-01-23" },
+                { lng: -100.32, lat: 18.95, mag: 6.3, place: "墨西哥格雷罗州", time: "2024-01-06" },
+                { lng: 104.08, lat: 30.65, mag: 4.2, place: "四川成都", time: "2024-01-18" },
+                { lng: 112.55, lat: 34.52, mag: 3.8, place: "河南洛阳", time: "2024-01-10" }
+            ];
+            
+            var markers = [];
+            
+            function getColorByMag(mag) {
+                if (mag >= 7) return '#ff4d4d';
+                if (mag >= 5) return '#ff8c00';
+                if (mag >= 3) return '#ffcc00';
+                return '#aaa';
+            }
+            
+            function getSizeByMag(mag) {
+                if (mag >= 7) return 20;
+                if (mag >= 5) return 14;
+                if (mag >= 3) return 10;
+                return 6;
+            }
+            
+            function addMarkers() {
+                earthquakeData.forEach(function(item) {
+                    var size = getSizeByMag(item.mag);
+                    var color = getColorByMag(item.mag);
+                    var markerContent = '<div style="width:'+size+'px; height:'+size+'px; background:'+color+'; border-radius:50%; border:2px solid white; box-shadow:0 1px 3px rgba(0,0,0,0.3); cursor:pointer;"></div>';
+                    
+                    var marker = new AMap.Marker({
+                        position: [item.lng, item.lat],
+                        content: markerContent,
+                        extData: item
+                    });
+                    
+                    marker.on('click', function(e) {
+                        var data = e.target.getExtData();
+                        var infoWin = new AMap.InfoWindow({
+                            content: `<div style="padding:8px;"><strong>${data.place}</strong><br>震级: ${data.mag}<br>时间: ${data.time}</div>`,
+                            offset: new AMap.Pixel(0, -20)
+                        });
+                        infoWin.open(map, [data.lng, data.lat]);
+                    });
+                    
+                    marker.setMap(map);
+                    markers.push(marker);
+                });
+            }
+            
+            function removeMarkers() {
+                markers.forEach(function(m) { m.setMap(null); });
+                markers = [];
+            }
+            
+            addMarkers();
+            
+            // 图层开关
+            var toggle = document.getElementById('toggleLayer');
+            toggle.onchange = function(e) {
+                if (e.target.checked) addMarkers();
+                else removeMarkers();
+            };
+            
+            // === 底图切换 ===
+            var basemapItems = document.querySelectorAll('.basemap-item');
+            basemapItems.forEach(function(item) {
+                item.onclick = function() {
+                    var type = this.getAttribute('data-basemap');
+                    if (type === 'normal') map.setMapStyle('amap://styles/normal');
+                    else if (type === 'satellite') map.setMapStyle('amap://styles/satellite');
+                    else if (type === 'dark') map.setMapStyle('amap://styles/dark');
+                    else if (type === 'light') map.setMapStyle('amap://styles/whitesmoke');
+                    
+                    basemapItems.forEach(function(b) { b.classList.remove('active'); });
+                    item.classList.add('active');
+                };
+            });
+            
+            console.log("地图加载成功！");
+        };
+    </script>
+</body>
+</html>
